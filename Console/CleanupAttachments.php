@@ -98,7 +98,7 @@ class CleanupAttachments extends Command
     {
         $this->info('Looking for dangling attachment records (file missing on disk)...');
 
-        $disk = Storage::disk('private');
+        $disk = $this->attachmentDisk();
         $dangling = collect();
 
         $query = Attachment::query();
@@ -191,7 +191,7 @@ class CleanupAttachments extends Command
                 return;
             }
             
-            $disk = Storage::disk('private');
+            $disk = $this->attachmentDisk();
             
             if (!$disk->exists($storagePath)) {
                 $this->errors[] = "Attachment {$attachment->id}: File not found at {$storagePath}";
@@ -241,6 +241,25 @@ class CleanupAttachments extends Command
         }
     }
     
+    /**
+     * The disk FreeScout stores attachments on. FreeScout 1.8.243 renamed it
+     * from 'private' to 'local_app' and added Attachment::getDisk(), which
+     * also resolves non-local storage. Older versions only have the DISK
+     * constant (and a private, non-static getDisk()). is_callable() can't
+     * tell them apart: Eloquent's __callStatic makes it true for any name.
+     */
+    protected function attachmentDisk()
+    {
+        if (method_exists(Attachment::class, 'getDisk')) {
+            $method = new \ReflectionMethod(Attachment::class, 'getDisk');
+            if ($method->isPublic() && $method->isStatic()) {
+                return Attachment::getDisk();
+            }
+        }
+
+        return Storage::disk(Attachment::DISK);
+    }
+
     protected function formatBytes($bytes)
     {
         if ($bytes >= 1073741824) {
